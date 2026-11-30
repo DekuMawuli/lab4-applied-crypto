@@ -175,3 +175,26 @@ itself asserts the input is exactly 44 characters before chunking — both
 guard the same invariant (the Lab 4 handout's fixed 11-group structure) at
 the boundary where the format assumption could otherwise be silently
 violated.
+
+## Q: `requirements_v2.md`'s original item 9 stated, in writing, "the client only ever encrypts an AES key *for* someone else; it does not decrypt." That decision was later reversed once the lecturer clarified the scope. Doesn't a requirements document that gets contradicted partway through implementation indicate the requirements were wrong in the first place?
+
+No — it indicates the requirements were an honest, falsifiable claim about
+the scope *as understood at the time*, which is exactly what makes a
+requirements document useful rather than useless. `requirements_v2.md`'s
+"Open decisions (defaults assumed, please check)" section didn't just assert
+the sending-only scope; it explicitly flagged it as a default that could be
+wrong and said precisely what would change if it was: "a small additive
+change (one more button calling the already-tested decode function)." That
+prediction turned out to be exactly correct — when the lecturer confirmed
+the receiving side belonged in this lab, the fix was adding three UI methods
+that called `elgamal.decode_b64_lines` and `crypto_ops.decrypt_local`,
+functions that already existed and were already tested, plus one new
+`keypair.py` module to read a private key from a file the same way
+`ca_info.py` already read a public one. Nothing in `cert.py` or `elgamal.py`
+changed at all. The alternative — not writing down the assumption, or
+writing it down without saying what it would cost to be wrong — would have
+meant discovering the scope gap by rediscovering the whole design from
+scratch instead of checking one paragraph against new information. The
+actual signal that the requirements were doing their job is that updating
+them took three sentences (a strikethrough on item 9, four new numbered
+items, one updated open-decision bullet) instead of a rewrite.

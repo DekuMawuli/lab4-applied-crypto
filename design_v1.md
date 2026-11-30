@@ -19,13 +19,16 @@ crypto_client/
   ca_info.py             # loads p, alpha, CA public key from Pre_installed_CA_information.txt
   cert.py                 # Certificate dataclass + verify_certificate() (spec section 13)
   elgamal.py               # encrypt_uint32/decrypt_uint32 + encode_b64_string/decode_b64_lines
+  keypair.py                # load_private_key(): reads this user's own private key from keypair.txt
   fake_server.py            # lab3's fake server + get_certificate support
   tests/
     test_protocol.py, test_crypto_ops.py, test_net.py, test_fake_server.py   # lab3's, extended
     test_ca_info.py            # loads the real Pre_installed_CA_information.txt correctly
     test_cert.py                 # spec section 13.5 vector + tamper/username/param-mismatch cases
     test_elgamal.py                # round trip with this project's own keypair
+    test_keypair.py                 # parses a synthetic keypair.txt, never the real one
     test_ui_common.py                # WorkerPanel queue/thread plumbing
+    test_ui.py                        # tab construction + the stale-cert, file encrypt/decrypt actions
 config.example.json
 Pre_installed_CA_information.txt
 requirements.txt    # cryptography
@@ -132,7 +135,19 @@ def decode_b64_lines(lines: list[str], a: int, p: int) -> str:
         out += x.to_bytes(4, "big")
     return out.decode("ascii")
 ```
-`encode_b64_string` is the only one of these four wired to the UI (requirement 9 — this client never decrypts an incoming file); `decrypt_uint32`/`decode_b64_lines` exist purely so `test_elgamal.py` can prove a round trip before any certificate ever reaches the real server.
+All four of these are now wired to the UI (requirements 9/23/24: `encode_b64_string` for sending, `decrypt_uint32`/`decode_b64_lines` for receiving). `decode_b64_lines` was originally written only so `test_elgamal.py` could prove the round trip before any certificate reached the real server; once the lecturer confirmed the receiving side belongs in this lab, the same already-tested function became the one `_on_decrypt_received_key` calls in `ui.py`, with no change to `elgamal.py` itself.
+
+## 5a. `keypair.py`
+```python
+from pathlib import Path
+
+def load_private_key(path) -> int:
+    for line in Path(path).read_text().splitlines():
+        if line.startswith("PRIVATE KEY"):
+            return int(line.split(":", 1)[1].strip())
+    raise ValueError("no 'PRIVATE KEY' line found in keypair file")
+```
+Mirrors `ca_info.load_ca_info`'s pattern (read a known file format once, hand back a typed value) for the one other secret-adjacent file this client reads: the user's own private El Gamal key, needed by `decrypt_uint32`/`decode_b64_lines` to recover a received AES key. Never logged, printed, or exposed through any widget other than the recovered *AES* key's own status line.
 
 ## 6. `net.py` addition
 ```python
@@ -175,6 +190,9 @@ Lifted directly from lab3's `ui.py` (its `_queue`/`_run_in_background`/`_worker`
 |   <status: "Verified: mperkin2, pubkey=1034503561">               |
 |   [Generate AES Key]  <status: "Key written -> aes_key.b64.txt">    |
 |   [Encrypt Key for Recipient]                                       |
+|   File to encrypt [_______________] [Browse...] [Encrypt File with AES Key] |
+|   Received key file [_____________] [Browse...] [Decrypt Received Key]      |
+|   File to decrypt [_______________] [Browse...] [Decrypt File with AES Key] |
 |   [=========== progress ===========]                                |
 |   Ready.                                                              |
 +----------------------------------------------------------------+
@@ -187,8 +205,10 @@ Both tabs' `root.after(50, ...)` polling loops are scheduled from `CryptoClientA
 - `test_elgamal.py`: `encrypt_uint32`/`decrypt_uint32` round trip for a known value; `encode_b64_string` produces exactly 11 lines of 12 characters each; a full `encode_b64_string` → `decode_b64_lines` round trip with this project's own keypair reproduces a random 44-character base64 string exactly.
 - `test_net.py`: `get_certificate` returns bytes on `certificate_result`, returns `None` (not an exception) on `"no certificate for that user"`, and raises `ServerError` on any other error — exercised against an extended `fake_server.py`.
 - `test_ui_common.py`: `WorkerPanel._run_in_background` moves a `(kind, text)` result from a worker thread to `status` via the queue.
+- `test_keypair.py`: parses a synthetic `keypair.txt` correctly; raises `ValueError` if the `PRIVATE KEY` line is missing.
+- `test_ui.py`: tab construction, the stale-certificate-clearing fix, `_on_encrypt_file` round-trips a real file through `decrypt_local`, and `_on_decrypt_received_key`/`_on_decrypt_file` recover a synthetic-keypair-encoded AES key and use it to decrypt a file — all with synthetic test data, never the real `keypair.txt`.
 - Lab 3 tab is checked manually to confirm no regression: Get Key, Encrypt, Decrypt, Compute HMAC, Verify HMAC all still behave as in lab3.
-- Lab 4 tab is checked manually against the real server: Get Certificate for a classmate's Andrew ID, Generate AES Key, Encrypt Key for Recipient; the output file is visually confirmed to have 11 CRLF-terminated 12-character lines.
+- Lab 4 tab is checked manually against the real server: Get Certificate for a classmate's Andrew ID, Generate AES Key, Encrypt Key for Recipient; the output file is visually confirmed to have 11 CRLF-terminated 12-character lines. The receiving side was additionally checked against a real classmate's real files (see `results/ROUND_TRIP.md`): `Decrypt Received Key` and `Decrypt File with AES Key` recovered his AES key and decrypted his note correctly using this project's real private key.
 
 ## 11. Build order (per spec section 11 / crypto_message_spec_v3.md)
 1. Port lab3's unchanged modules + their tests; confirm the baseline still passes with no networking.
@@ -200,11 +220,14 @@ Both tabs' `root.after(50, ...)` polling loops are scheduled from `CryptoClientA
 7. `ui_common.WorkerPanel`, extracted from lab3's `ui.py` pattern.
 8. `ui.py` + `main.py`: the Lab 3 tab first (prove no regression), then the Lab 4 tab.
 9. Manual round trip against the real server: fetch and verify a classmate's real certificate, generate a key, encrypt it for them.
+10. `keypair.py`, tested against a synthetic keypair file. No networking yet.
+11. `ui.py`'s three new actions (encrypt a file, decrypt a received key, decrypt a received file), tested with synthetic data, then exercised against a real classmate's real exchanged files.
 
 ## 12. Risks and decisions
 - **Why El Gamal encodes the base64 *text* and not the raw 32 key bytes:** the Lab 4 handout is explicit that the 44-character base64 string is what gets chunked (11 groups of 4 ASCII characters), not the underlying 32 bytes — doing it the other way would produce a different, incompatible, 8-group encoding that the recipient's client (expecting 11 lines) couldn't parse.
 - **Why a fresh `b` per group, never reused:** reusing the same ephemeral `b` across two groups would let anyone who recovers one group's plaintext (e.g. by breaking one weak key) also recover every other group encrypted with that same `b`, since `sigma` would repeat and the shared secret `delta` would be identical across groups — it would also leak the XOR/ratio relationship between any two groups' `y2` values even without recovering `delta` at all.
 - **Why certificate checks run in a fixed order, format → signature → username → params → range, and stop at the first failure:** checking the signature before anything else is meaningless if the format is already malformed (there may be no line 6 to even extract); checking username/p/alpha after the signature matters because a validly-signed certificate for the *wrong* person or the *wrong* course parameters must still be rejected — the CA's signature alone does not imply "this is the certificate I asked for."
-- **Why `decode_b64_lines`/`decrypt_uint32` exist but aren't wired to any button:** they cost nothing to write once `encrypt_uint32` exists (it's the same math, run in reverse) and they are the only way to write an automated test that proves the encode side is correct without a second human and a second real keypair — `test_elgamal.py`'s round trip is what catches a sign error or an off-by-one in the chunking before it ever reaches a classmate's real certificate.
+- **Why `decode_b64_lines`/`decrypt_uint32` were written before they had a button:** they cost nothing to add once `encrypt_uint32` exists (it's the same math, run in reverse), and they let `test_elgamal.py` prove the encode side is correct without a second human and a second real keypair, before a classmate's real certificate was ever involved. Once the lecturer confirmed the receiving side is required for this lab (superseding `requirements_v2.md`'s original item 9), these already-tested functions were wired straight into `_on_decrypt_received_key` with no change to `elgamal.py` — exactly the "small additive change" the original open-decisions section anticipated.
+- **Why the private key loads from `keypair.txt` instead of a typed-in field:** a text entry for a private key invites exactly the mistake this project already made once (Task 6's incident, where a test accidentally hardcoded the real private key) — a secret that's easy to screenshot, autocomplete, or leave in a widget's undo history. Reading it from the same gitignored file the student already generated it into keeps the one real secret in exactly one place.
 - **Risk — ephemeral key reuse across runs:** mitigated by drawing `b` fresh via `secrets.randbelow` inside `encrypt_uint32` itself (not passed in), so every call — even for the same recipient and the same AES key — produces different ciphertext, following the same "fresh randomness per encryption" principle as lab3's GCM nonce.
 - **Risk — trusting an unverified certificate:** mitigated by `cert.verify_certificate` being the *only* path by which a `Certificate`/public key object is produced at all in this codebase; there is no second code path in `ui.py` that reads `user public key =` directly off unverified bytes.
