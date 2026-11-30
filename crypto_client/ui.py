@@ -14,11 +14,13 @@ from crypto_client.ca_info import load_ca_info
 from crypto_client.companions import companion_path
 from crypto_client.config import load_config
 from crypto_client.crypto_ops import MAX_PLAINTEXT_LEN
-from crypto_client.elgamal import encode_b64_string
+from crypto_client.elgamal import decode_b64_lines, encode_b64_string
+from crypto_client.keypair import load_private_key
 from crypto_client.ui_common import WorkerPanel
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent
 CA_INFO_PATH = CONFIG_DIR / "Pre_installed_CA_information.txt"
+KEYPAIR_PATH = CONFIG_DIR / "keypair.txt"
 
 # spec section 4.1: cert_username is 1-32 chars from A-Z a-z 0-9 _ - (no dot)
 CERT_USERNAME_RE = re.compile(r"[A-Za-z0-9_-]{1,32}")
@@ -183,6 +185,11 @@ class Lab4Tab(ttk.Frame, WorkerPanel):
         self._verified_cert: cert.Certificate | None = None
         self._ca_info = load_ca_info(CA_INFO_PATH)
 
+        self._file_to_encrypt = tk.StringVar()
+        self._received_key_file = tk.StringVar()
+        self._file_to_decrypt = tk.StringVar()
+        self._received_aes_key_b64: str | None = None
+
         self._init_worker_panel()
         self._build_widgets()
 
@@ -199,6 +206,32 @@ class Lab4Tab(ttk.Frame, WorkerPanel):
         ttk.Button(
             self, text="Encrypt Key for Recipient", command=self._on_encrypt_key_for_recipient
         ).grid(row=row, column=1, columnspan=2, **pad)
+        row += 1
+
+        ttk.Label(self, text="File to encrypt").grid(row=row, column=0, sticky="w", **pad)
+        ttk.Entry(self, textvariable=self._file_to_encrypt, width=36).grid(row=row, column=1, **pad)
+        ttk.Button(self, text="Browse...", command=self._on_browse_file_to_encrypt).grid(row=row, column=2, **pad)
+        ttk.Button(self, text="Encrypt File with AES Key", command=self._on_encrypt_file).grid(
+            row=row, column=3, **pad
+        )
+        row += 1
+
+        ttk.Label(self, text="Received key file").grid(row=row, column=0, sticky="w", **pad)
+        ttk.Entry(self, textvariable=self._received_key_file, width=36).grid(row=row, column=1, **pad)
+        ttk.Button(self, text="Browse...", command=self._on_browse_received_key_file).grid(
+            row=row, column=2, **pad
+        )
+        ttk.Button(self, text="Decrypt Received Key", command=self._on_decrypt_received_key).grid(
+            row=row, column=3, **pad
+        )
+        row += 1
+
+        ttk.Label(self, text="File to decrypt").grid(row=row, column=0, sticky="w", **pad)
+        ttk.Entry(self, textvariable=self._file_to_decrypt, width=36).grid(row=row, column=1, **pad)
+        ttk.Button(self, text="Browse...", command=self._on_browse_file_to_decrypt).grid(row=row, column=2, **pad)
+        ttk.Button(self, text="Decrypt File with AES Key", command=self._on_decrypt_file).grid(
+            row=row, column=3, **pad
+        )
         row += 1
 
         self._build_status_row(self, row)
@@ -268,6 +301,83 @@ class Lab4Tab(ttk.Frame, WorkerPanel):
         out_path = str(CONFIG_DIR / f"{self._verified_cert.username}_encrypted_key.txt")
         Path(out_path).write_bytes(("\r\n".join(lines) + "\r\n").encode("ascii"))
         self._set_status("ok", f"Encrypted -> {out_path}")
+
+    def _on_browse_file_to_encrypt(self):
+        path = filedialog.askopenfilename()
+        if path:
+            self._file_to_encrypt.set(path)
+
+    def _on_encrypt_file(self):
+        if self._aes_key_b64 is None:
+            self._set_status("error", "Generate an AES key first.")
+            return
+        path = self._file_to_encrypt.get()
+        if not path or not os.path.exists(path):
+            self._set_status("error", "Choose a file that exists first.")
+            return
+        if os.path.getsize(path) > MAX_PLAINTEXT_LEN:
+            self._set_status("error", f"File exceeds the {MAX_PLAINTEXT_LEN}-byte limit.")
+            return
+
+        key = base64.b64decode(self._aes_key_b64)
+        plaintext = Path(path).read_bytes()
+        encrypted = crypto_ops.encrypt_file(key, plaintext)
+        out_path = companion_path(path, "enc")
+        Path(out_path).write_bytes(encrypted)
+        self._set_status("ok", f"Encrypted -> {out_path}")
+
+    def _on_browse_received_key_file(self):
+        path = filedialog.askopenfilename()
+        if path:
+            self._received_key_file.set(path)
+
+    def _on_decrypt_received_key(self):
+        path = self._received_key_file.get()
+        if not path or not os.path.exists(path):
+            self._set_status("error", "Choose a received key file that exists first.")
+            return
+        try:
+            private_key = load_private_key(KEYPAIR_PATH)
+        except (FileNotFoundError, ValueError) as e:
+            self._set_status("error", f"Could not load private key: {e}")
+            return
+
+        lines = [line for line in Path(path).read_bytes().decode("ascii").split("\r\n") if line]
+        if len(lines) != 11:
+            self._set_status("error", "Expected 11 lines in the received key file.")
+            return
+
+        try:
+            self._received_aes_key_b64 = decode_b64_lines(lines, private_key, self._ca_info.p)
+        except Exception as e:
+            self._set_status("error", f"Could not decode key: {e}")
+            return
+        self._set_status("ok", f"Recovered key: {self._received_aes_key_b64}")
+
+    def _on_browse_file_to_decrypt(self):
+        path = filedialog.askopenfilename()
+        if path:
+            self._file_to_decrypt.set(path)
+
+    def _on_decrypt_file(self):
+        if self._received_aes_key_b64 is None:
+            self._set_status("error", "Decrypt a received key first.")
+            return
+        path = self._file_to_decrypt.get()
+        if not path or not os.path.exists(path):
+            self._set_status("error", "Choose a file that exists first.")
+            return
+
+        key = base64.b64decode(self._received_aes_key_b64)
+        blob = Path(path).read_bytes()
+        try:
+            plaintext = crypto_ops.decrypt_local(key, blob)
+        except Exception as e:
+            self._set_status("error", f"Decryption failed: {e}")
+            return
+        out_path = companion_path(path, "dec")
+        Path(out_path).write_bytes(plaintext)
+        self._set_status("ok", f"Decrypted -> {out_path}")
 
 
 class CryptoClientApp:
