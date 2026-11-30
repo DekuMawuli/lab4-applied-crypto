@@ -81,6 +81,28 @@ def main():
     root.update()
     screenshot(root, "08_lab4_key_encrypted_for_recipient")
 
+    # --- Lab 4 tab: encrypt/decrypt a file with the AES key ---
+    app.lab4_tab._file_to_encrypt.set(BASE_FILE)
+    app.lab4_tab._on_encrypt_file()
+    root.update()
+    screenshot(root, "09_lab4_file_encrypted")
+
+    # Decrypt the real key + note a classmate (oobed) sent back to us, using
+    # our own private key -- the other half of the exchange documented in
+    # results/ROUND_TRIP.md.
+    oobed_dir = ROOT_DIR / "oobed"
+    app.lab4_tab._received_key_file.set(str(oobed_dir / "mdeku_oobed_AES_enc_key.txt"))
+    run_action_and_wait(root, app.lab4_tab.status, app.lab4_tab._on_decrypt_received_key)
+    screenshot(root, "10_lab4_received_key_decrypted")
+
+    app.lab4_tab._file_to_decrypt.set(str(oobed_dir / "mdeku_oobed_testnote2.txt.enc"))
+    app.lab4_tab._on_decrypt_file()
+    root.update()
+    screenshot(root, "11_lab4_received_file_decrypted")
+
+    note = (oobed_dir / "mdeku_oobed_testnote2.txt.enc.dec").read_bytes()
+    print(f"Decrypted note from oobed: {note!r}")
+
     root.destroy()
     print("done")
 

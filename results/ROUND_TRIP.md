@@ -45,10 +45,12 @@ files) since they're one-off artifacts for the Drive exchange, not source.
 - **oobed → mdeku**: Obed uploaded `mdeku_oobed_AES_enc_key.txt` (his own
   generated AES key, El Gamal-encrypted with *my* verified public key — 11
   lines, 154 bytes, same format) and `mdeku_oobed_testnote2.txt.enc` (a short
-  note, AES-256-GCM-encrypted with that key). I downloaded both,
-  recovered the AES key with `elgamal.decode_b64_lines` and my private key,
-  then decrypted the note locally with `crypto_ops.decrypt_local`:
-  **plaintext recovered: `"Hi Mawuli"`.**
+  note, AES-256-GCM-encrypted with that key). I downloaded both and ran them
+  through the actual UI (not a one-off script): the Lab 4 tab's `Decrypt
+  Received Key` button recovered the AES key with `elgamal.decode_b64_lines`
+  and my private key (loaded from `keypair.txt` via the new `keypair.py`
+  module), then `Decrypt File with AES Key` decrypted the note locally with
+  `crypto_ops.decrypt_local`: **plaintext recovered: `"Hi Mawuli"`.**
 
 This is the strongest evidence in this submission: two independently built
 clients, following only the shared spec and each other's certificates,
@@ -59,16 +61,19 @@ anything but the CA's signature.
 
 `results/screenshots/_capture_demo.py` drives the real two-tab UI against the
 real server (Lab 3: Get Key → Encrypt → Decrypt; Lab 4: Get Certificate for
-`oobed` → Generate AES Key → Encrypt Key for Recipient) and screenshots the
-actual window at each step — see the README for the captured images.
+`oobed` → Generate AES Key → Encrypt Key for Recipient → Encrypt File with AES
+Key → Decrypt Received Key → Decrypt File with AES Key, the last two run
+against the real files `oobed` sent back) and screenshots the actual window at
+each step — see the README for the captured images.
 
 ## Automated test suite
 
 `.venv/bin/python -m pytest crypto_client/ --ignore=crypto_client/tests/test_ui_common.py`
-→ **45 passed**, covering the spec's section 9 framing/AES-GCM/HMAC vectors,
+→ **50 passed**, covering the spec's section 9 framing/AES-GCM/HMAC vectors,
 certificate parsing/verification (including the section 13.5 test vector and
 tamper/substitution/parameter-mismatch rejections), the chunked El Gamal
-encode/decode round trip, and the tabbed UI. `test_ui_common.py` passes in
+encode/decode round trip, the private-key loader, and the tabbed UI
+(including the file encrypt/decrypt actions). `test_ui_common.py` passes in
 isolation (1 passed) but can't run in the same pytest process as `test_ui.py`
 in this sandboxed environment — see the implementation ledger for why; it's a
 tkinter/display limitation, not a code issue.

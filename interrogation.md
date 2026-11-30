@@ -135,3 +135,43 @@ this distinction down — one proves the specific case returns normally as
 `None`, the other proves every *other* error still raises, so a future
 change that accidentally swallowed real errors into silent `None` returns
 would be caught immediately.
+
+## Q: `elgamal.decode_b64_lines` existed since Task 6, but nothing in the UI called it until the file-encrypt/decrypt feature was added. Why wire it up now instead of earlier, and why does `_on_decrypt_received_key` load the private key from `keypair.txt` instead of taking it as a typed-in field?
+
+It existed earlier purely as a *test* tool — `requirements_v2.md` item 9
+deliberately scoped the original Lab 4 UI to the sending side only, since
+that's what the handout asked for, and `decode_b64_lines` was only used to
+prove `encode_b64_string` round-trips correctly before trusting it against a
+classmate's real certificate. Once the actual two-way exchange with a
+classmate happened (receiving a real El Gamal-encrypted key and an encrypted
+note back), the receiving side became a real requirement, not just a test
+convenience, and the lecturer separately confirmed this capability — file
+encrypt/decrypt with the AES key — belongs in this lab. Loading the private
+key from `keypair.txt` rather than a typed-in field follows the same pattern
+`ca_info.py` already set for the CA's public key: a secret or
+system-parameter value that's read from a file once, not re-entered by hand
+every time, and (critically) never displayed back in the UI or logged —
+only used in memory to compute `decrypt_uint32`'s modular inverse. A typed-in
+private key field would also invite exactly the mistake Task 6's incident
+already demonstrated once this session: a real secret ending up somewhere
+it's easy to accidentally commit or screenshot. `keypair.py`'s own test,
+`test_load_private_key_parses_the_private_key_line`, writes a synthetic
+placeholder private key into a temporary file for exactly the same reason
+`test_elgamal.py` uses a synthetic keypair instead of the real one.
+
+## Q: `_on_decrypt_received_key` requires the received file to have exactly 11 lines before attempting to decode it. Why reject early instead of just letting `decode_b64_lines` fail naturally on a malformed file?
+
+Because `decode_b64_lines` has no way to fail loudly on the wrong *number*
+of lines — it iterates whatever list it's given, base64-decodes each line,
+and reassembles the result. A file with, say, 8 lines would just produce a
+shorter, silently-wrong 32-character string instead of the expected
+44-character base64 AES key, and a file with 12 lines would produce a
+48-character string — both are plausible-looking base64 text that could be
+mistaken for a valid (but wrong) AES key rather than an obvious parse
+failure. Checking `len(lines) != 11` up front, before any decoding happens,
+turns a silent length-corruption bug into an immediate, specific status
+message ("Expected 11 lines..."), consistent with how `elgamal.encode_b64_string`
+itself asserts the input is exactly 44 characters before chunking — both
+guard the same invariant (the Lab 4 handout's fixed 11-group structure) at
+the boundary where the format assumption could otherwise be silently
+violated.
