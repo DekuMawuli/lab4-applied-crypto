@@ -26,3 +26,15 @@ Overall this is A work.  It shows mastery of the material, the written problems 
 3. Your questions mostly ask Claude to explain the code. Ask why a design was chosen and what would change.
 4. Submit the git repository so  the lineage/evolution of the work can be clearly seen,i.e, v1 before Claude's version.
 
+--
+
+# Lab 3
+## Score: 98/100
+### Comment from Lecturer
+
+1. Your Requirements_v1 is bang right on the money for what is expected. It seems to be recomendably written in your own voice, specifies the algorithm by formula and by name, and answers the questions a fresh implementer would typically ask, before Claude ever asked them; which indicates that the cognitive work happened on your side.
+2. The interrogation questions are real. Each one isolates a design decision and asks why the code made that choice rather than an equally plausible alternative. The answer to Q7, why the fake server cannot substitute for the section 9 vectors, shows you understood the difference between self-agreement and correctness.
+3. While it is is minor, the README's need not have a bullet list of run steps ("install dependencies, run…") is the kind of content that is better left out. It would best be used to point towards results or repo organization, as padding information might be considered noise. Instructions would rather go in a hyperlinked SETUP.md or something similar.
+
+Overall this is A work. It is complete, correct, well-organised, and shows genuine mastery of the material.
+
