@@ -37,6 +37,17 @@ private key. The encrypted files themselves are not committed to this
 repository (gitignored, regenerated per run — same policy as lab3's `.enc`
 files) since they're one-off artifacts for the Drive exchange, not source.
 
+**Exception, by the instructor's explicit request:** `mperkin2_mdeku_unencrypted_AES_key.txt`
+*is* committed to this repository (not gitignored) — it holds the plaintext
+of the AES key that was El Gamal-encrypted and uploaded as
+`mperkin2_mdeku_AES_enc_key.txt`. This is the verification mechanism Perk
+asked for: he decrypts the Drive file with his private key, and Ramsey
+checks that his decryption matches this submitted plaintext. This is a
+narrow, explicitly-requested exception to the "AES keys are never committed"
+rule, scoped to this one key, for this one verification purpose — the private
+El Gamal key (`keypair.txt`) and every other generated key/HMAC material
+remain gitignored as before.
+
 ### Confirmed both directions, with a real classmate
 
 - **mdeku → oobed**: Obed confirmed by email that decrypting
